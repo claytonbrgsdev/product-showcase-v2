@@ -62,7 +62,8 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
     office_garage: -0.10,
     parking_lot: 0.12,
     parking_lot_uf: 0.18,
-    'sci-fi_garage': 0.0
+    'sci-fi_garage': 0.0,
+    'vr_moody_lighting_art_gallery_scene_06': 0.0
   };
   let currentScenarioKey = 'sci-fi_garage';
   let userYOffset = 0; // live override via UI
@@ -136,6 +137,18 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
     enableOrbitEl = /** @type {HTMLInputElement} */ (document.getElementById('enableOrbit'));
     const toggleCinematicBtn = /** @type {HTMLButtonElement} */ (document.getElementById('toggleCinematicBtn'));
     const restartCinematicBtn = /** @type {HTMLButtonElement} */ (document.getElementById('restartCinematicBtn'));
+    const takesEditorEl = document.getElementById('takesEditor');
+    const applyTakesBtn = /** @type {HTMLButtonElement} */ (document.getElementById('applyTakesBtn'));
+    const toggleDofBtn = /** @type {HTMLButtonElement} */ (document.getElementById('toggleDofBtn'));
+    const copyTakesBtn = /** @type {HTMLButtonElement} */ (document.getElementById('copyTakesBtn'));
+    const camPresetNameInput = /** @type {HTMLInputElement} */ (document.getElementById('camPresetNameInput'));
+    const camPresetSelect = /** @type {HTMLSelectElement} */ (document.getElementById('camPresetSelect'));
+    const saveCamPresetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('saveCamPresetBtn'));
+    const loadCamPresetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('loadCamPresetBtn'));
+    const deleteCamPresetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('deleteCamPresetBtn'));
+    const exportCamPresetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportCamPresetBtn'));
+    const importCamPresetBtn = /** @type {HTMLButtonElement} */ (document.getElementById('importCamPresetBtn'));
+    const importCamPresetFile = /** @type {HTMLInputElement} */ (document.getElementById('importCamPresetFile'));
     
     recenterBtnEl = /** @type {HTMLButtonElement} */ (document.getElementById('recenterBtn'));
     snapToFloorBtnEl = /** @type {HTMLButtonElement} */ (document.getElementById('snapToFloorBtn'));
@@ -189,8 +202,8 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
     composer.addPass(renderPass);
     bokehPass = new BokehPass(scene, camera, {
       focus: 8.0,
-      aperture: 0.00025, // smaller = less blur; aperture is in terms of luminance
-      maxblur: 0.01
+      aperture: 0.00018, // reduce blur strength slightly to avoid darkening
+      maxblur: 0.007
     });
     bokehPass.enabled = false;
     composer.addPass(bokehPass);
@@ -270,6 +283,167 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
           try { if (directionalLight2) directionalLight2.visible = true; } catch (_) {}
           try { if (floorUplight) floorUplight.visible = true; } catch (_) {}
         }
+      });
+    }
+
+    // DOF toggle button
+    if (toggleDofBtn) {
+      toggleDofBtn.addEventListener('click', () => {
+        if (!bokehPass) return;
+        bokehPass.enabled = !bokehPass.enabled;
+        toggleDofBtn.textContent = bokehPass.enabled ? 'DOF: On' : 'DOF: Off';
+      });
+      // Initialize label
+      toggleDofBtn.textContent = (bokehPass && bokehPass.enabled) ? 'DOF: On' : 'DOF: Off';
+    }
+
+    // ===== Camera Admin UI (takes + presets) =====
+    function cameraStorageKey() { return `cam-presets:${currentScenarioKey || 'none'}`; }
+    function readCamPresets() { try { return JSON.parse(localStorage.getItem(cameraStorageKey()) || '[]'); } catch { return []; } }
+    function writeCamPresets(list) { try { localStorage.setItem(cameraStorageKey(), JSON.stringify(list)); } catch (_) {} }
+
+    function buildTakesEditor(container) {
+      if (!container) return;
+      while (container.firstChild) container.removeChild(container.firstChild);
+      const mkNumber = (label, min, max, step, value) => {
+        const row = document.createElement('div'); row.className = 'row';
+        const lab = document.createElement('label'); lab.textContent = label; row.appendChild(lab);
+        const input = document.createElement('input'); input.type = 'number'; input.min = String(min); input.max = String(max); input.step = String(step); input.value = String(value);
+        row.appendChild(input);
+        return { row, input };
+      };
+      // Order selector (indices 1..4)
+      const orderRow = document.createElement('div'); orderRow.className = 'row';
+      const orderLab = document.createElement('label'); orderLab.textContent = 'Ordem (1-4)'; orderRow.appendChild(orderLab);
+      const orderInput = document.createElement('input'); orderInput.type = 'text'; orderInput.placeholder = 'ex: 1,2,3,4'; orderInput.value = '1,2,3,4'; orderRow.appendChild(orderInput);
+      container.appendChild(orderRow);
+
+      const defaultTakes = [
+        { azimuthDeg:  15, elevationDeg: 88, radiusFactor: 3.6, fovDeg: 68, dwellSeconds: 1.2, transitionSeconds: 0.7, driftRadPerSec: 0.22, radiusSwayAmp: 0.03, radiusSwayHz: 0.7 },
+        { azimuthDeg:  55, elevationDeg: 84, radiusFactor: 3.2, fovDeg: 64, dwellSeconds: 1.35, transitionSeconds: 0.85, driftRadPerSec: 0.18, radiusSwayAmp: 0.05, radiusSwayHz: 0.9 },
+        { azimuthDeg: 100, elevationDeg: 90, radiusFactor: 4.6, fovDeg: 76, dwellSeconds: 1.25, transitionSeconds: 0.75, driftRadPerSec: 0.28, radiusSwayAmp: 0.02, radiusSwayHz: 0.6 },
+        { azimuthDeg: 135, elevationDeg: 82, radiusFactor: 2.9, fovDeg: 58, dwellSeconds: 1.6,  transitionSeconds: 0.9,  driftRadPerSec: 0.16, radiusSwayAmp: 0.06, radiusSwayHz: 1.0 },
+      ];
+      const editors = [];
+      for (let i = 0; i < 4; i++) {
+        const box = document.createElement('div');
+        box.style.border = '1px solid rgba(148,163,184,0.15)';
+        box.style.borderRadius = '6px';
+        box.style.padding = '8px';
+        box.style.marginBottom = '8px';
+        const title = document.createElement('div'); title.style.fontWeight = '600'; title.textContent = `Take ${i+1}`; box.appendChild(title);
+        const seed = defaultTakes[i] || defaultTakes[0];
+        const f = {};
+        f.az = mkNumber('Azimuth (°)', -360, 360, 1, seed.azimuthDeg);
+        f.el = mkNumber('Elevation (°)', 15, 90, 1, seed.elevationDeg);
+        f.rf = mkNumber('Radius factor', 0.1, 10, 0.01, seed.radiusFactor);
+        f.fov = mkNumber('FOV (°)', 20, 110, 1, seed.fovDeg);
+        f.dw = mkNumber('Dwell (s)', 0.1, 30, 0.05, seed.dwellSeconds);
+        f.tr = mkNumber('Transition (s)', 0.1, 10, 0.05, seed.transitionSeconds);
+        f.dr = mkNumber('Drift (rad/s)', 0, 1, 0.001, seed.driftRadPerSec);
+        f.sa = mkNumber('Radius sway amp', 0, 0.2, 0.001, seed.radiusSwayAmp);
+        f.sh = mkNumber('Radius sway Hz', 0, 5, 0.01, seed.radiusSwayHz);
+        for (const k of Object.keys(f)) box.appendChild(f[k].row);
+        container.appendChild(box);
+        editors.push({ box, f });
+      }
+      return { editors, orderInput };
+    }
+
+    const takesUI = buildTakesEditor(takesEditorEl);
+
+    function readTakesFromUI() {
+      if (!takesUI) return [];
+      const order = (takesUI.orderInput.value || '1,2,3,4').split(',').map((s) => Math.max(1, Math.min(4, Number(s.trim()) || 1)) - 1);
+      const unique = order.filter((_, idx) => order.indexOf(order[idx]) === idx);
+      const indices = (unique.length ? unique : [0,1,2,3]);
+      const takes = indices.map((i) => {
+        const f = takesUI.editors[i].f;
+        return {
+          azimuthDeg: Number(f.az.input.value),
+          elevationDeg: Number(f.el.input.value),
+          radiusFactor: Number(f.rf.input.value),
+          fovDeg: Number(f.fov.input.value),
+          dwellSeconds: Number(f.dw.input.value),
+          transitionSeconds: Number(f.tr.input.value),
+          driftRadPerSec: Number(f.dr.input.value),
+          radiusSwayAmp: Number(f.sa.input.value),
+          radiusSwayHz: Number(f.sh.input.value),
+        };
+      });
+      return takes;
+    }
+
+    if (applyTakesBtn) applyTakesBtn.addEventListener('click', () => {
+      try { cinematic.setTakes(readTakesFromUI()); } catch (_) {}
+      try { if (!cinematic.isEnabled()) cinematic.enable(); } catch (_) {}
+      if (toggleCinematicBtn) toggleCinematicBtn.textContent = 'Stop cinematic camera';
+    });
+    if (copyTakesBtn) copyTakesBtn.addEventListener('click', async () => {
+      const data = { scenario: currentScenarioKey, takes: readTakesFromUI() };
+      const text = JSON.stringify(data, null, 2);
+      try { await navigator.clipboard.writeText(text); } catch (_) {}
+    });
+
+    function refreshCamPresetSelect() {
+      if (!camPresetSelect) return;
+      camPresetSelect.innerHTML = '';
+      const list = readCamPresets();
+      for (const p of list) {
+        const opt = document.createElement('option'); opt.value = p.name; opt.textContent = p.name; camPresetSelect.appendChild(opt);
+      }
+    }
+    refreshCamPresetSelect();
+    if (saveCamPresetBtn) saveCamPresetBtn.addEventListener('click', () => {
+      const name = (camPresetNameInput?.value || '').trim() || `takes-${Date.now()}`;
+      const preset = { name, takes: readTakesFromUI() };
+      const list = readCamPresets();
+      const idx = list.findIndex((p) => p.name === name);
+      if (idx >= 0) list[idx] = preset; else list.push(preset);
+      writeCamPresets(list);
+      refreshCamPresetSelect();
+    });
+    if (loadCamPresetBtn) loadCamPresetBtn.addEventListener('click', () => {
+      const name = camPresetSelect?.value; if (!name) return;
+      const list = readCamPresets();
+      const p = list.find((x) => x.name === name); if (!p) return;
+      try { cinematic.setTakes(p.takes || []); } catch (_) {}
+      try { if (!cinematic.isEnabled()) cinematic.enable(); } catch (_) {}
+      if (toggleCinematicBtn) toggleCinematicBtn.textContent = 'Stop cinematic camera';
+    });
+    if (deleteCamPresetBtn) deleteCamPresetBtn.addEventListener('click', () => {
+      const name = camPresetSelect?.value; if (!name) return;
+      const list = readCamPresets().filter((p) => p.name !== name);
+      writeCamPresets(list); refreshCamPresetSelect();
+    });
+    if (exportCamPresetBtn) exportCamPresetBtn.addEventListener('click', () => {
+      const name = camPresetSelect?.value; if (!name) return;
+      const list = readCamPresets();
+      const p = list.find((x) => x.name === name); if (!p) return;
+      const payload = { ...p, scenario: currentScenarioKey };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob); const a = document.createElement('a');
+      a.href = url; a.download = `${name}.json`; a.click(); URL.revokeObjectURL(url);
+    });
+    if (importCamPresetBtn && importCamPresetFile) {
+      importCamPresetBtn.addEventListener('click', () => importCamPresetFile.click());
+      importCamPresetFile.addEventListener('change', async () => {
+        const file = importCamPresetFile.files?.[0]; if (!file) return;
+        try {
+          const text = await file.text(); const preset = JSON.parse(text) || {};
+          const nameFromFile = (file.name || '').replace(/\.[^.]+$/, '');
+          const name = (preset.name && String(preset.name).trim()) || nameFromFile || `takes-${Date.now()}`;
+          const normalized = { name, takes: Array.isArray(preset.takes) ? preset.takes : [] };
+          const list = readCamPresets();
+          const idx = list.findIndex((p) => p.name === normalized.name);
+          if (idx >= 0) list[idx] = normalized; else list.push(normalized);
+          writeCamPresets(list); refreshCamPresetSelect();
+          if (camPresetSelect) camPresetSelect.value = normalized.name;
+          try { cinematic.setTakes(normalized.takes || []); } catch (_) {}
+          try { if (!cinematic.isEnabled()) cinematic.enable(); } catch (_) {}
+          if (toggleCinematicBtn) toggleCinematicBtn.textContent = 'Stop cinematic camera';
+        } catch (e) { console.warn('[camera] Failed to import preset:', e); }
+        finally { try { importCamPresetFile.value = ''; } catch (_) {} }
       });
     }
 
@@ -527,6 +701,21 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
               const opt = document.createElement('option');
               opt.value = p.name; opt.textContent = p.name;
               presetSelectEl.appendChild(opt);
+            }
+          }
+        } catch (_) {}
+        // Refresh camera presets dropdown for the new scenario
+        try {
+          const camPresetSelect = /** @type {HTMLSelectElement} */ (document.getElementById('camPresetSelect'));
+          if (camPresetSelect) {
+            const key = `cam-presets:${currentScenarioKey || 'none'}`;
+            let list = [];
+            try { list = JSON.parse(localStorage.getItem(key) || '[]'); } catch (_) { list = []; }
+            camPresetSelect.innerHTML = '';
+            for (const p of list) {
+              const opt = document.createElement('option');
+              opt.value = p.name; opt.textContent = p.name;
+              camPresetSelect.appendChild(opt);
             }
           }
         } catch (_) {}
@@ -937,8 +1126,8 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
     const raycaster = new THREE.Raycaster();
     let rayOrigin;
     let rayDirection;
-    // For sci‑fi garage, cast downward from slightly below the object to hit platform
-    if (scenarioKey === 'sci-fi_garage') {
+    // For sci‑fi garage and VR showroom, cast downward from slightly below the object to hit platform
+    if (scenarioKey === 'sci-fi_garage' || scenarioKey === 'garageshowroom_vr_ready' || scenarioKey === 'vr_moody_lighting_art_gallery_scene_06') {
       rayOrigin = new THREE.Vector3(center.x, box.min.y - 0.01, center.z);
       rayDirection = new THREE.Vector3(0, -1, 0);
     } else {
@@ -950,8 +1139,8 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
 
     const candidates = [];
     const scenarioRoot = scenarioManager?.getScenarioRoot?.();
-    // For sci-fi garage, prefer scenario geometry for accurate floor snap
-    if (scenarioKey === 'sci-fi_garage' && scenarioRoot) {
+    // For sci-fi garage and VR showroom, prefer scenario geometry for accurate floor snap
+    if ((scenarioKey === 'sci-fi_garage' || scenarioKey === 'garageshowroom_vr_ready' || scenarioKey === 'vr_moody_lighting_art_gallery_scene_06') && scenarioRoot) {
       candidates.push(scenarioRoot);
     } else if (floorMesh && floorMesh.visible) {
       candidates.push(floorMesh);
@@ -961,7 +1150,7 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
     const intersections = raycaster.intersectObjects(candidates, true);
     if (!intersections.length) return;
     let hit = intersections[0];
-    if (scenarioKey === 'sci-fi_garage') {
+    if (scenarioKey === 'sci-fi_garage' || scenarioKey === 'garageshowroom_vr_ready' || scenarioKey === 'vr_moody_lighting_art_gallery_scene_06') {
       // Choose the closest upward-facing hit that is below the model bottom
       for (const i of intersections) {
         const below = i.point.y <= box.min.y + 0.05;
@@ -977,7 +1166,7 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
       }
     }
     let targetY = hit.point.y;
-    if (scenarioKey === 'sci-fi_garage') targetY += 0.008;
+    if (scenarioKey === 'sci-fi_garage' || scenarioKey === 'garageshowroom_vr_ready' || scenarioKey === 'vr_moody_lighting_art_gallery_scene_06') targetY += 0.008;
 
     // 2) Move model so its bottom sits just above targetY
     const epsilon = 0.0005; // ultra-minimal lift to avoid z-fight
@@ -1027,7 +1216,11 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
               modelRoot.position.set(0, 0.3931981944627143, 0);
               modelYOffsetBase = modelRoot.position.y;
             }
-            if (currentScenarioKey === 'sci-fi_garage' && modelRoot) {
+            // Ensure starting above floor for the new art gallery scenario, then snap
+            if ((currentScenarioKey === 'garageshowroom_vr_ready' || currentScenarioKey === 'vr_moody_lighting_art_gallery_scene_06') && modelRoot) {
+              try { modelRoot.position.set(0, 4.0, 0); modelYOffsetBase = modelRoot.position.y; } catch (_) {}
+            }
+            if ((currentScenarioKey === 'sci-fi_garage' || currentScenarioKey === 'garageshowroom_vr_ready' || currentScenarioKey === 'vr_moody_lighting_art_gallery_scene_06') && modelRoot) {
               // Rely on precise floor snapping only; avoid hardcoded baseline to prevent pop-in.
               setTimeout(() => { try { snapModelToScenarioFloor(); } catch (_) {} }, 350);
             } else {
@@ -1050,10 +1243,20 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
   function applyProvisionalScenarioPose() {
     if (!modelRoot) return;
     const scenarioKey = currentScenarioKey;
-    if (scenarioKey === 'sci-fi_garage') {
-      // Close to the eventual snapped height; negative values place it nearer the platform
-      const provisionalY = -0.535; // tuned to minimize delta to snapped pose
+    if (scenarioKey === 'vr_moody_lighting_art_gallery_scene_06') {
+      // Start well above the likely floor so the downward ray will always hit
+      const provisionalY = 4.2;
       modelRoot.position.set(0, provisionalY, 0);
+      updateFloorUnderModel();
+      updateControlsTargetFromModel();
+    } else if (scenarioKey === 'sci-fi_garage') {
+      // Legacy provisional pose tuned for sci-fi
+      modelRoot.position.set(0, -0.535, 0);
+      updateFloorUnderModel();
+      updateControlsTargetFromModel();
+    } else if (scenarioKey === 'garageshowroom_vr_ready') {
+      // Start high for VR showroom to ensure snap ray hits scenario floor/platform
+      modelRoot.position.set(0, 4.2, 0);
       updateFloorUnderModel();
       updateControlsTargetFromModel();
     }

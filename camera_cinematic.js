@@ -191,9 +191,8 @@ export function createCinematicController(camera, controls) {
         tdur = (a.transitionSeconds != null ? a.transitionSeconds : defaultTransition);
       }
 
-      // Per-take drift speed (subtle azimuth drift)
+      // Per-take drift speed (subtle azimuth drift) — apply ONLY during dwell to avoid wobble in transitions
       const driftNow = (typeof a.driftRadPerSec === 'number' && isFinite(a.driftRadPerSec)) ? a.driftRadPerSec : dwellDriftSpeedRadPerSec;
-      continuousAzimuthOffset += Math.max(0, deltaSeconds || 0) * driftNow;
 
       const azA = THREE.MathUtils.degToRad(a.azimuthDeg || 0);
       const azB = THREE.MathUtils.degToRad(b.azimuthDeg || 0);
@@ -213,16 +212,16 @@ export function createCinematicController(camera, controls) {
         // Shortest-way azimuth interpolation
         let d = azB - azA;
         d = Math.atan2(Math.sin(d), Math.cos(d));
-        azimuthRad = azA + d * p + continuousAzimuthOffset;
+        // No drift/sway during transitions to keep smooth path
+        azimuthRad = azA + d * p;
         phi = elA + (elB - elA) * p;
-        const amp = swayAmpA + (swayAmpB - swayAmpA) * p;
-        const hz  = swayHzA  + (swayHzB  - swayHzA)  * p;
-        const swayR = 1 + (amp > 0 ? Math.sin(timeSeconds * hz) * amp : 0);
-        orbitRadius = Math.max(1e-6, radius * (rfA + (rfB - rfA) * p) * swayR);
+        orbitRadius = Math.max(1e-6, radius * (rfA + (rfB - rfA) * p));
         fovNow = fovA + (fovB - fovA) * p;
       } else {
         // Dwell: hold angle, allow a subtle micro sway if configured
         const sway = elevationSwayDeg > 0 ? Math.sin(timeSeconds * 0.4) * THREE.MathUtils.degToRad(elevationSwayDeg) : 0;
+        // Apply drift only during dwell
+        continuousAzimuthOffset += Math.max(0, deltaSeconds || 0) * driftNow;
         azimuthRad = azA + continuousAzimuthOffset;
         phi = elA + sway;
         const amp = swayAmpA;

@@ -18,6 +18,8 @@ export function createScenarioManager(scene) {
     'vr_moody_lighting_art_gallery_scene_06': './assets/scenarios/vr_moody_lighting_art_gallery_scene_06/vr_moody_lighting_art_gallery_scene_06.glb',
     // Show Room sci-fi garage now provided as a GLB
     'sci-fi_garage': './assets/scenarios/sci-fi_garage/sci-fi_garage.glb',
+    // Garage showroom VR ready (GLB)
+    'garageshowroom_vr_ready': './assets/scenarios/garageshowroom_vr_ready/garageshowroom_vr_ready.glb',
   };
 
   function disposeScenario() {

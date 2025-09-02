@@ -119,11 +119,18 @@ export function createLightsManager(scene) {
       const oh = addOverheadDownDirectional();
       // Apply provided overhead config
       setLightByName('overheadDir', {
-        color: 9211020,
+        color: 14079702,
         intensity: 13.2,
         position: new THREE.Vector3(0, 5, 0),
         target: new THREE.Vector3(0, 0, 0),
       });
+    } catch (_) {}
+    // Add default panel lights (active by default)
+    try {
+      addTopPanelLight({ color: 14079702, intensity: 13.2, width: 5, height: 3, y: 5 });
+    } catch (_) {}
+    try {
+      addSidePanelLight({ color: 14079702, intensity: 50, width: 4, height: 2, x: 11.95, y: -0.6510760832458184, z: 0.002659134000747746 });
     } catch (_) {}
     // Removed four floor uplights by request
   }
@@ -449,6 +456,58 @@ export function createLightsManager(scene) {
     editableDirectionals.push({ name: light.name, light, helper: null, handle });
   }
 
+  function addTopPanelLight(opts = {}) {
+    try { RectAreaLightUniformsLib.init(); } catch (_) {}
+    const color = opts.color ?? 0xffffff;
+    const intensity = opts.intensity ?? 10;
+    const width = opts.width ?? 5;
+    const height = opts.height ?? 3;
+    const y = opts.y ?? 5;
+    const light = new THREE.RectAreaLight(color, intensity, width, height);
+    light.name = 'panelTop';
+    light.position.set(0, y, 0);
+    light.lookAt(0, 0, 0);
+    light.visible = true;
+    lightsRoot.add(light);
+    try {
+      const helper = new RectAreaLightHelper(light); helper.material.depthTest = false; helper.material.transparent = true; helper.material.opacity = 0.25; lightsRoot.add(helper);
+      // Draggable handle
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 16), new THREE.MeshBasicMaterial({ color: 0x00ff88 }));
+      handle.position.copy(light.position);
+      handle.userData.__lightRef = light;
+      lightsRoot.add(handle);
+      editableDirectionals.push({ name: light.name, light, helper, handle });
+    } catch (_) {}
+    return light;
+  }
+
+  function addSidePanelLight(opts = {}) {
+    try { RectAreaLightUniformsLib.init(); } catch (_) {}
+    const color = opts.color ?? 0xffffff;
+    const intensity = opts.intensity ?? 10;
+    const width = opts.width ?? 4;
+    const height = opts.height ?? 2;
+    const x = opts.x ?? 4;
+    const y = opts.y ?? 1.5;
+    const z = opts.z ?? 0;
+    const target = opts.target ?? new THREE.Vector3(0, 0, 0);
+    const light = new THREE.RectAreaLight(color, intensity, width, height);
+    light.name = 'panelSide';
+    light.position.set(x, y, z);
+    light.lookAt(target);
+    light.visible = true;
+    lightsRoot.add(light);
+    try {
+      const helper = new RectAreaLightHelper(light); helper.material.depthTest = false; helper.material.transparent = true; helper.material.opacity = 0.25; lightsRoot.add(helper);
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 16), new THREE.MeshBasicMaterial({ color: 0x00ff88 }));
+      handle.position.copy(light.position);
+      handle.userData.__lightRef = light;
+      lightsRoot.add(handle);
+      editableDirectionals.push({ name: light.name, light, helper, handle });
+    } catch (_) {}
+    return light;
+  }
+
   function addOverheadDownDirectional(opts = {}) {
     const color = opts.color ?? 0xffffff;
     const intensity = opts.intensity ?? 6.0;
@@ -598,13 +657,40 @@ export function createLightsManager(scene) {
     if (!l || !l.isLight) return null;
     const light = l;
     const tgt = light.target;
-    return {
+    /** @type {any} */
+    const cfg = {
+      type: light.type || '',
       name: light.name || 'dir',
+      visible: !!light.visible,
       color: light.color?.getHex?.() ?? 0xffffff,
       intensity: light.intensity ?? 1,
       position: { x: light.position.x, y: light.position.y, z: light.position.z },
       target: (tgt && tgt.position) ? { x: tgt.position.x, y: tgt.position.y, z: tgt.position.z } : null,
     };
+    // RectAreaLight extras
+    if (light.isRectAreaLight) {
+      cfg.width = light.width ?? null;
+      cfg.height = light.height ?? null;
+    }
+    // Spot extras
+    if (light.isSpotLight) {
+      try { cfg.angleDeg = THREE.MathUtils.radToDeg(light.angle || 0); } catch (_) { cfg.angleDeg = null; }
+      cfg.penumbra = light.penumbra ?? null;
+    }
+    // Auto-rotator extras
+    try {
+      if (light.userData && (light.userData.__autoRot || light.userData.__autoRotX)) {
+        const entry = autoRotators.find((r) => r.light === light);
+        if (entry) {
+          cfg.autoRot = true;
+          cfg.autoAxis = entry.axis || (light.userData.__autoRotAxis || 'x');
+          cfg.autoSpeedDegPerSec = THREE.MathUtils.radToDeg(entry.speedRadPerSec || 0);
+          cfg.autoRadiusFactor = entry.radiusFactor ?? 1.0;
+          cfg.autoPhaseDeg = THREE.MathUtils.radToDeg(entry.phaseRad || 0);
+        }
+      }
+    } catch (_) {}
+    return cfg;
   }
 
   async function copySelectedLightConfigToClipboard() {
@@ -718,8 +804,12 @@ export function createLightsManager(scene) {
         return row;
       };
 
-      // Intensity
-      wrap.appendChild(mkRange('Intensidade', 0, 200, 0.1, () => light.intensity ?? 1, (v) => { light.intensity = v; }));
+      // Intensity — lower default max to improve responsiveness, but never clamp below current value
+      {
+        const cur = (light.intensity != null ? Number(light.intensity) : 1);
+        const dynMax = Math.max(50, Math.ceil(cur * 1.25));
+        wrap.appendChild(mkRange('Intensidade', 0, dynMax, 0.1, () => light.intensity ?? 1, (v) => { light.intensity = v; }));
+      }
       // Auto-rotating directional orbit controls
       if (light.userData && (light.userData.__autoRot || light.userData.__autoRotX)) {
         const getCfg = () => autoRotators.find((r) => r.light === light);
