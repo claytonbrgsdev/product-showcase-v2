@@ -431,7 +431,7 @@ import { loadImageElement, copyTextureTransform, createSquareFitCanvas, computeU
     logoRegionTrasEl = /** @type {HTMLInputElement} */ (document.getElementById('logoRegionTras'));
     logoRegionLateral1El = /** @type {HTMLInputElement} */ (document.getElementById('logoRegionLateral1'));
     logoRegionLateral2El = /** @type {HTMLInputElement} */ (document.getElementById('logoRegionLateral2'));
-    const initialModelUrl = (modelSelectEl && modelSelectEl.value) || './assets/models/kosha4/teste11.glb';
+    const initialModelUrl = (modelSelectEl && modelSelectEl.value) || './assets/models/kosha4/teste13.glb';
     console.log('[loader] loading', initialModelUrl);
     loadGltfModel(initialModelUrl, (p) => overlay.setProgress(p), () => overlay.hide());
 
